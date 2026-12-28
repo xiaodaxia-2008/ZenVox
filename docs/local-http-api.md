@@ -49,9 +49,10 @@ answer the copy shortcut cannot be revised. `/api/recording` reports
 registration failures for both shortcuts as `hotkey_error` and
 `revision_hotkey_error`.
 Windows recording output honors `useClipboard`, `copyToClipboard`, and
-`restoreClipboard`. If clipboard restoration is requested and the current
-clipboard contains a format that cannot be safely copied, output reports an
-error without replacing the clipboard.
+`restoreClipboard`. If clipboard restoration is requested, the current
+clipboard is snapshotted first; formats that cannot be read or safely copied
+are skipped with a warning, and the remaining formats are restored after
+pasting.
 On Linux with X11 or Xwayland, the core can register combinations such as
 `Ctrl+Alt+Space`; registration and conflict handling have been checked under
 WSLg, but actual key delivery still needs validation. Modifier-only shortcuts
@@ -188,7 +189,9 @@ window and briefly moves the pointer. Run it in an X11/Xwayland desktop with
   Wayland context capture are not implemented.
 - Revision and recording output only work with controls that answer the copy
   or paste shortcuts; applications that block injected input are unsupported.
-- Clipboard restoration fails for formats that cannot be copied safely, such as
-  bitmaps; output then reports an error instead of destroying the clipboard.
+- Clipboard restoration does not cover formats that cannot be copied safely
+  (for example metafiles, owner-display data or private GDI formats); those
+  formats are skipped with a warning and the rest of the clipboard is
+  restored.
 - Model installation is verified with local fixtures; validating it from a
   packaged distribution remains a release check.

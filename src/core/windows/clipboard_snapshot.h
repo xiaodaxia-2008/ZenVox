@@ -13,7 +13,9 @@ namespace zenny::core
 // Preserves the current clipboard contents so that a temporary clipboard use
 // can be reverted afterwards. HGLOBAL formats are copied byte for byte, and the
 // common GDI-backed formats (bitmap, palette, enhanced metafile) are duplicated
-// as owned objects.
+// as owned objects. Formats that cannot be read or safely copied are skipped,
+// so an unrelated format left on the clipboard never blocks text input or
+// revision; the remaining formats are still restored.
 class ClipboardSnapshot
 {
 public:
@@ -24,8 +26,8 @@ public:
     ClipboardSnapshot(ClipboardSnapshot &&) = delete;
     ClipboardSnapshot &operator=(ClipboardSnapshot &&) = delete;
 
-    // Copies every format currently on the clipboard. Returns an error when a
-    // format cannot be preserved, leaving the snapshot empty.
+    // Copies every format currently on the clipboard that can be preserved.
+    // Returns an error only when the clipboard itself cannot be opened.
     std::expected<void, std::string> capture();
     // Puts the captured formats back on the clipboard.
     bool restore();

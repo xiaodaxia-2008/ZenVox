@@ -1,9 +1,13 @@
 #include "clipboard_snapshot.h"
 
+#include <spdlog/spdlog.h>
+
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <thread>
+#include <vector>
 
 namespace zenny::core
 {
@@ -30,6 +34,34 @@ bool isUnsupportedFormat(UINT format)
 {
     return format == CF_METAFILEPICT || format == CF_OWNERDISPLAY ||
            (format >= CF_GDIOBJFIRST && format <= CF_GDIOBJLAST);
+}
+
+std::string formatLabel(UINT format)
+{
+    std::wstring name;
+    if (format >= 0xC000) {
+        wchar_t buffer[256]{};
+        const int length = GetClipboardFormatNameW(
+            format, buffer,
+            static_cast<int>(sizeof(buffer) / sizeof(buffer[0])));
+        if (length > 0) {
+            name.assign(buffer, static_cast<std::size_t>(length));
+        }
+    }
+    std::string label = "format " + std::to_string(format);
+    if (!name.empty()) {
+        const int size = WideCharToMultiByte(CP_UTF8, 0, name.data(),
+                                             static_cast<int>(name.size()),
+                                             nullptr, 0, nullptr, nullptr);
+        if (size > 0) {
+            std::string utf8(static_cast<std::size_t>(size), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, name.data(),
+                                static_cast<int>(name.size()), utf8.data(),
+                                size, nullptr, nullptr);
+            label += " (" + utf8 + ")";
+        }
+    }
+    return label;
 }
 
 void releaseObject(UINT format, HANDLE object)
@@ -110,31 +142,32 @@ std::expected<void, std::string> ClipboardSnapshot::capture()
     if (!openClipboard()) {
         return std::unexpected("cannot open clipboard");
     }
-    std::string error;
+    std::vector<std::string> skipped;
     UINT format = 0;
-    while (error.empty() && (format = EnumClipboardFormats(format)) != 0) {
+    while ((format = EnumClipboardFormats(format)) != 0) {
+        if (isUnsupportedFormat(format)) {
+            skipped.push_back(formatLabel(format) + ": unsupported format");
+            continue;
+        }
         const HANDLE source = GetClipboardData(format);
         if (!source) {
-            error = "cannot read clipboard format";
-            break;
+            skipped.push_back(formatLabel(format) + ": cannot read data");
+            continue;
         }
         if (isObjectFormat(format)) {
             const HANDLE copy = duplicateObject(format, source);
             if (!copy) {
-                error = "cannot copy clipboard object";
-                break;
+                skipped.push_back(formatLabel(format) +
+                                  ": cannot duplicate object");
+                continue;
             }
             m_objects.push_back({format, copy});
             continue;
         }
-        if (isUnsupportedFormat(format)) {
-            error = "clipboard contains data that cannot be safely preserved";
-            break;
-        }
         const auto size = GlobalSize(source);
         if (!size) {
-            error = "cannot measure clipboard data";
-            break;
+            skipped.push_back(formatLabel(format) + ": cannot measure data");
+            continue;
         }
         HGLOBAL copy = GlobalAlloc(GMEM_MOVEABLE, size);
         void *from = GlobalLock(source);
@@ -149,8 +182,8 @@ std::expected<void, std::string> ClipboardSnapshot::capture()
             if (copy) {
                 GlobalFree(copy);
             }
-            error = "cannot copy clipboard data";
-            break;
+            skipped.push_back(formatLabel(format) + ": cannot copy data");
+            continue;
         }
         std::memcpy(to, from, size);
         GlobalUnlock(source);
@@ -158,9 +191,9 @@ std::expected<void, std::string> ClipboardSnapshot::capture()
         m_data.push_back({format, copy});
     }
     CloseClipboard();
-    if (!error.empty()) {
-        clear();
-        return std::unexpected(error);
+    for (const auto &reason : skipped) {
+        spdlog::warn("[clipboard] Skipping {} while preserving clipboard",
+                     reason);
     }
     return {};
 }
