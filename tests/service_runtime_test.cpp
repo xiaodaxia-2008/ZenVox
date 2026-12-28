@@ -395,15 +395,17 @@ int main(int argc, char **argv)
             response.prepare_payload();
             boost::beast::http::write(peer, response, error);
         });
-        zenny::core::LlmProviderUpdate mockLlmUpdate{
-            "http://127.0.0.1:" + std::to_string(mockPort) + "/chat", "test",
-            std::nullopt};
-        mockLlmUpdate.correctionModel = "voice-correction-model";
-        const auto mockUpdate = sharedStore->updateLlmProvider(mockLlmUpdate);
+        const auto mockUpdate = sharedStore->updateLlmProvider(
+            {"http://127.0.0.1:" + std::to_string(mockPort) + "/chat", "test",
+             std::nullopt});
+        const auto mockCorrectionUpdate =
+            sharedStore->updateLlmCorrectionConfig("deepseek",
+                                                   "voice-correction-model");
         const auto started = streamRequest("/api/recording/start", "");
         const auto polished = streamRequest("/api/recording/stop", "");
         llm.join();
-        ok = ok && mockUpdate.has_value() && started.at("success") == true &&
+        ok = ok && mockUpdate.has_value() && mockCorrectionUpdate.has_value() &&
+             started.at("success") == true &&
              polished.at("text") == "polished recording" &&
              polishedRequestModel == "voice-correction-model";
         ok = ok &&

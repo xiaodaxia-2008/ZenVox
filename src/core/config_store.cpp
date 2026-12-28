@@ -150,10 +150,7 @@ ConfigStore::updateLlmProvider(const LlmProviderUpdate &update)
         update.model.empty() || update.model.size() > 256 ||
         (update.apiKey &&
          (update.apiKey->size() > 4096 ||
-          update.apiKey->find_first_of("\r\n") != std::string::npos)) ||
-        (update.correctionModel &&
-         (update.correctionModel->size() > 256 ||
-          update.correctionModel->find_first_of("\r\n") != std::string::npos)))
+          update.apiKey->find_first_of("\r\n") != std::string::npos)))
     {
         return std::unexpected("invalid LLM provider settings");
     }
@@ -165,11 +162,16 @@ ConfigStore::updateLlmProvider(const LlmProviderUpdate &update)
         auto &provider = document.at("llmPresets").at(id);
         provider["endpoint"] = update.endpoint;
         // Older configs have only one model. Before switching the chat model,
-        // keep the previously selected model for voice correction so the two
-        // selections become independent instead of the correction model
-        // silently following the chat model.
-        if (!update.correctionModel && !provider.contains("correctionModel"))
-        {
+        // keep the previously selected model for voice correction when this
+        // provider is also the correction provider, so the two selections
+        // become independent instead of the correction model silently
+        // following the chat model.
+        const auto correctionProviderId =
+            document.at("settings")
+                .value("llmCorrectionProviderId", std::string{});
+        const bool isCorrectionProvider =
+            correctionProviderId.empty() || correctionProviderId == id;
+        if (isCorrectionProvider && !provider.contains("correctionModel")) {
             const auto previousModel =
                 provider.value("currentModel", std::string{});
             if (!previousModel.empty()) {
@@ -177,9 +179,6 @@ ConfigStore::updateLlmProvider(const LlmProviderUpdate &update)
             }
         }
         provider["currentModel"] = update.model;
-        if (update.correctionModel) {
-            provider["correctionModel"] = *update.correctionModel;
-        }
         if (update.apiKey) {
             provider["apiKey"] = *update.apiKey;
         }
@@ -190,6 +189,39 @@ ConfigStore::updateLlmProvider(const LlmProviderUpdate &update)
             }
             provider["apiFormat"] = *update.apiFormat;
         }
+        std::string error;
+        if (!saveLocked(document, error)) {
+            return std::unexpected(error);
+        }
+        m_config = std::move(document);
+        return {};
+    }
+    catch (const std::exception &error) {
+        return std::unexpected(error.what());
+    }
+}
+
+std::expected<void, std::string>
+ConfigStore::updateLlmCorrectionConfig(const std::string &providerId,
+                                       const std::string &model)
+{
+    if (providerId.empty() || providerId.size() > 256 || model.size() > 256 ||
+        model.find_first_of("\r\n") != std::string::npos)
+    {
+        return std::unexpected("invalid LLM correction settings");
+    }
+    std::lock_guard lock(m_mutex);
+    try {
+        auto document = m_config;
+        if (!document.contains("llmPresets") ||
+            !document.at("llmPresets").is_object() ||
+            !document.at("llmPresets").contains(providerId) ||
+            !document.at("llmPresets").at(providerId).is_object())
+        {
+            return std::unexpected("unknown LLM provider");
+        }
+        document["settings"]["llmCorrectionProviderId"] = providerId;
+        document["llmPresets"][providerId]["correctionModel"] = model;
         std::string error;
         if (!saveLocked(document, error)) {
             return std::unexpected(error);
@@ -365,6 +397,7 @@ nlohmann::json ConfigStore::state() const
                             "preferAccessibilityOverOcr",
                             "ocrEnglishWordsOnly",
                             "llmProviderId",
+                            "llmCorrectionProviderId",
                             "llmSystemPrompt",
                             "llmUserPrompt",
                             "llmHistoryRounds",
@@ -404,6 +437,17 @@ bool ConfigStore::applyPatch(const nlohmann::json &patch, std::string &error)
               .contains(patch.at("llmProviderId").get<std::string>())))
     {
         error = "unknown LLM provider";
+        return false;
+    }
+    if (patch.contains("llmCorrectionProviderId") &&
+        patch.at("llmCorrectionProviderId").is_string() &&
+        !patch.at("llmCorrectionProviderId").get<std::string>().empty() &&
+        (!m_config.contains("llmPresets") ||
+         !m_config.at("llmPresets")
+              .contains(
+                  patch.at("llmCorrectionProviderId").get<std::string>())))
+    {
+        error = "unknown LLM correction provider";
         return false;
     }
     auto next = m_config;

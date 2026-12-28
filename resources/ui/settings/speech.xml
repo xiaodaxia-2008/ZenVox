@@ -16,6 +16,7 @@
           <Button Name="speechTabAsrBtn" Text="@settings.speech.tab_asr" Style="Flat" OnClicked="settings.speech_tab_asr"/>
           <Button Name="speechTabTtsBtn" Text="@settings.speech.tab_tts" Style="Flat" OnClicked="settings.speech_tab_tts"/>
           <Button Name="speechTabWakeBtn" Text="@settings.speech.tab_wake" Style="Flat" OnClicked="settings.speech_tab_wake"/>
+          <Button Name="speechTabCorrectionBtn" Text="@settings.speech.tab_correction" Style="Flat" OnClicked="settings.speech_tab_correction"/>
         </HBox>
       </Border>
       <Separator/>
@@ -83,6 +84,16 @@
               </Button>
             </HBox>
           </SettingRow>
+        </VBox>
+
+        <VBox Spacing="10">
+          <SettingRow Label="@settings.llm.correction_provider">
+            <ComboBox Name="correctionProviderCombo" Slot.Fill="1"/>
+          </SettingRow>
+          <SettingRow Label="@settings.llm.correction_model">
+            <ComboBox Name="correctionModelCombo" Editable="true" Slot.Fill="1"/>
+          </SettingRow>
+          <Label Text="@settings.llm.correction_hint" TextSize="11" Wrap="true"/>
         </VBox>
       </Switcher>
     </VBox>

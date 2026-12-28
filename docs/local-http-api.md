@@ -77,7 +77,7 @@ All responses are JSON and use `Cache-Control: no-store`.
 | `POST`, `GET` | `/api/models/install` | Start installation with `{"id":"..."}` and read its progress. |
 | `POST` | `/api/models/install/cancel` | Cancel an active model installation. |
 | `POST` | `/api/chat` | Chat with the configured LLM using a `messages` array of user and assistant messages. |
-| `GET`, `POST` | `/api/config/llm` | Read or update the selected LLM endpoint and chat model (and optional `correctionModel`); an omitted API key keeps the existing key. |
+| `GET`, `POST` | `/api/config/llm` | Read or update the selected LLM endpoint and chat model; optionally set `correctionProviderId` and `correctionModel` for voice correction. An omitted API key keeps the existing key. |
 | `GET` | `/api/state` | Read exposed application settings. |
 | `GET` | `/api/config` | Alias for `/api/state`. |
 | `GET` | `/api/tools` | List the supported operations. |

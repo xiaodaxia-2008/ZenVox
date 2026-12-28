@@ -9,6 +9,7 @@
   <Border Name="llmCard" Padding="18,16,18,16" CornerRadius="10" Slot.Fill="1">
     <VBox Spacing="10" Slot.Fill="1">
       <Label Text="@settings.llm.section" TextSize="15"/>
+      <Label Text="@settings.llm.chat_model_hint" TextSize="11" Wrap="true"/>
       <Separator/>
       <SettingRow Label="@settings.llm.provider">
         <ComboBox Name="providerCombo" Slot.Fill="1"/>
@@ -27,9 +28,6 @@
           <ComboBox Name="modelCombo" Editable="true" Slot.Fill="1"/>
           <Button Name="fetchModelsBtn" Text="@settings.llm.fetch_models" Style="Flat" OnClicked="settings.fetch_models"/>
         </HBox>
-      </SettingRow>
-      <SettingRow Label="@settings.llm.correction_model">
-        <ComboBox Name="correctionModelCombo" Editable="true" Tooltip="@settings.llm.correction_model_tip" Slot.Fill="1"/>
       </SettingRow>
       <Separator/>
       <SettingRow Label="@settings.llm.max_iterations">

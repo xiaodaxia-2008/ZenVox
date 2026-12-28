@@ -2547,8 +2547,12 @@ int zenny::core::runService(const ServiceOptions &options,
                                 const auto id = document.at("settings")
                                                     .at("llmProviderId")
                                                     .get<std::string>();
+                                const auto correctionId = zenny::core::
+                                    effectiveLlmCorrectionProviderId(document);
                                 const auto &provider =
                                     document.at("llmPresets").at(id);
+                                const auto &correctionProvider =
+                                    document.at("llmPresets").at(correctionId);
                                 result = {
                                     {"success", true},
                                     {"data",
@@ -2558,11 +2562,19 @@ int zenny::core::runService(const ServiceOptions &options,
                                                       std::string{})},
                                       {"model", provider.value("currentModel",
                                                                std::string{})},
-                                      {"correctionModel",
-                                       zenny::core::effectiveLlmCorrectionModel(
-                                           provider)},
                                       {"apiKeyConfigured",
                                        !provider.value("apiKey", std::string{})
+                                            .empty()},
+                                      {"correctionProviderId", correctionId},
+                                      {"correctionEndpoint",
+                                       correctionProvider.value("endpoint",
+                                                                std::string{})},
+                                      {"correctionModel",
+                                       zenny::core::effectiveLlmCorrectionModel(
+                                           correctionProvider)},
+                                      {"correctionApiKeyConfigured",
+                                       !correctionProvider
+                                            .value("apiKey", std::string{})
                                             .empty()}}}};
                             }
                             else if (request.target() == "/api/config/llm" &&
@@ -2588,16 +2600,56 @@ int zenny::core::runService(const ServiceOptions &options,
                                         update.apiKey = input.at("apiKey")
                                                             .get<std::string>();
                                     }
-                                    if (input.contains("correctionModel")) {
-                                        update.correctionModel =
-                                            input.at("correctionModel")
-                                                .get<std::string>();
-                                    }
                                     auto saved =
                                         store.updateLlmProvider(update);
                                     if (!saved) {
                                         throw std::invalid_argument(
                                             saved.error());
+                                    }
+                                    if (input.contains(
+                                            "correctionProviderId") ||
+                                        input.contains("correctionModel"))
+                                    {
+                                        const auto document = store.document();
+                                        const std::string correctionProviderId =
+                                            input.contains(
+                                                "correctionProviderId")
+                                                ? input
+                                                      .at("correctionProviderI"
+                                                          "d")
+                                                      .get<std::string>()
+                                                : zenny::core::
+                                                      effectiveLlmCorrectionProviderId(
+                                                          document);
+                                        std::string correctionModel;
+                                        if (input.contains("correctionModel")) {
+                                            correctionModel =
+                                                input.at("correctionModel")
+                                                    .get<std::string>();
+                                        }
+                                        else {
+                                            const auto presets = document.value(
+                                                "llmPresets",
+                                                nlohmann::json::object());
+                                            if (presets.contains(
+                                                    correctionProviderId) &&
+                                                presets.at(correctionProviderId)
+                                                    .is_object())
+                                            {
+                                                correctionModel = zenny::core::
+                                                    effectiveLlmCorrectionModel(
+                                                        presets.at(
+                                                            correctionProviderId));
+                                            }
+                                        }
+                                        auto correctionSaved =
+                                            store.updateLlmCorrectionConfig(
+                                                correctionProviderId,
+                                                correctionModel);
+                                        if (!correctionSaved) {
+                                            throw std::invalid_argument(
+                                                correctionSaved.error());
+                                        }
                                     }
                                     result = {{"success", true}};
                                 }

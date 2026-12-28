@@ -201,6 +201,7 @@ settings.mcp.section,扩展与 MCP 服务器,Extensions & MCP Servers
 settings.speech.tab_asr,语音识别 (ASR),Speech Recognition (ASR)
 settings.speech.tab_tts,语音合成 (TTS),Text-to-Speech (TTS)
 settings.speech.tab_wake,唤醒词,Wake Word
+settings.speech.tab_correction,AI 修正,AI Correction
 settings.desktop.section,桌面输入与自动化,Desktop Input & Automation
 settings.desktop.tab_hotkeys,快捷键与模式,Hotkeys & Mode
 settings.desktop.tab_input,输入与截图,Input & Capture
@@ -212,9 +213,11 @@ settings.llm.provider,服务商,Provider
 settings.llm.api_format,API 格式,API Format
 settings.llm.api_format.openai,OpenAI 兼容 (Chat Completions),OpenAI-Compatible (Chat Completions)
 settings.llm.api_format.gemini,Google Gemini 原生 (generateContent),Google Gemini Native (generateContent)
-settings.llm.model,对话模型,Chat Model
+settings.llm.chat_model_hint,在此配置 LLM 服务商及其接口与密钥，并选择默认对话模型；语音修正模型在「语音引擎 → AI 修正」中单独配置，可使用不同服务商。,Configure LLM providers with their endpoints and API keys here and choose the default chat model. The voice correction model is configured separately under Speech Engine → AI Correction and may use another provider.
+settings.llm.model,默认对话模型,Default Chat Model
+settings.llm.correction_provider,修正服务商,Correction Provider
 settings.llm.correction_model,语音修正模型,Voice Correction Model
-settings.llm.correction_model_tip,用于语音输入和选中文本的修正；留空时沿用对话模型,Used for voice input and selection correction; falls back to the chat model when empty
+settings.llm.correction_hint,用于语音输入、选中文本和字幕的 AI 修正。服务商接口与密钥在「模型与 Agent 配置」中维护，可与对话模型使用不同服务商。,Used for AI correction of voice input, selected text and subtitles. Provider endpoints and keys are managed under Models & Agent; it may use a different provider from the chat model.
 settings.llm.model_ph,例如: deepseek-chat,e.g. deepseek-chat
 settings.llm.fetch_models,获取模型,Fetch Models
 settings.llm.fetching,获取中...,Fetching...

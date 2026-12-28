@@ -1348,6 +1348,25 @@ std::string effectiveLlmCorrectionModel(const nlohmann::json &provider)
     return provider.value("currentModel", std::string{});
 }
 
+std::string effectiveLlmCorrectionProviderId(const nlohmann::json &document)
+{
+    if (!document.is_object()) {
+        return {};
+    }
+    const auto settings = document.value("settings", nlohmann::json::object());
+    const auto presets = document.value("llmPresets", nlohmann::json::object());
+    const auto chatProviderId = settings.value("llmProviderId", std::string{});
+    const auto correctionProviderId =
+        settings.value("llmCorrectionProviderId", std::string{});
+    if (!correctionProviderId.empty() && presets.is_object() &&
+        presets.contains(correctionProviderId) &&
+        presets.at(correctionProviderId).is_object())
+    {
+        return correctionProviderId;
+    }
+    return chatProviderId;
+}
+
 namespace
 {
 LlmConfig loadLlmConfigFromDocumentImpl(const nlohmann::json &document,
@@ -1358,8 +1377,10 @@ LlmConfig loadLlmConfigFromDocumentImpl(const nlohmann::json &document,
         return config;
     }
     const auto settings = document.value("settings", nlohmann::json::object());
-    const auto providerId = settings.value("llmProviderId", std::string{});
     const auto presets = document.value("llmPresets", nlohmann::json::object());
+    const auto providerId =
+        correction ? effectiveLlmCorrectionProviderId(document)
+                   : settings.value("llmProviderId", std::string{});
     if (!providerId.empty() && presets.contains(providerId) &&
         presets.at(providerId).is_object())
     {

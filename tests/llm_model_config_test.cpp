@@ -16,36 +16,67 @@ int main()
     };
 
     const nlohmann::json document = {
-        {"settings", {{"llmProviderId", "custom"}}},
+        {"settings",
+         {{"llmProviderId", "chat-provider"},
+          {"llmCorrectionProviderId", "voice-provider"}}},
         {"llmPresets",
-         {{"custom",
-           {{"endpoint", "https://example.test/v1/chat/completions"},
-            {"apiKey", "secret"},
+         {{"chat-provider",
+           {{"endpoint", "https://chat.example.test/v1/chat/completions"},
+            {"apiKey", "chat-secret"},
             {"apiFormat", "openai"},
             {"currentModel", "chat-model"},
-            {"correctionModel", "correction-model"}}}}}};
+            {"correctionModel", "chat-provider-correction-model"}}},
+          {"voice-provider",
+           {{"endpoint", "https://voice.example.test/v1/chat/completions"},
+            {"apiKey", "voice-secret"},
+            {"apiFormat", "openai"},
+            {"currentModel", "voice-default-model"},
+            {"correctionModel", "voice-correction-model"}}}}}};
 
     const auto chat = loadLlmConfigFromDocument(document);
     const auto correction = loadCorrectionLlmConfigFromDocument(document);
     require(chat.model == "chat-model",
             "chat should use the provider's selected model");
-    require(correction.model == "correction-model",
+    require(chat.endpoint == "https://chat.example.test/v1/chat/completions" &&
+                chat.apiKey == "chat-secret",
+            "chat should use the configured chat provider");
+    require(correction.model == "voice-correction-model",
             "voice correction should use the correction model");
-    require(chat.endpoint == correction.endpoint &&
-                chat.apiKey == correction.apiKey &&
-                chat.apiFormat == correction.apiFormat,
-            "provider endpoint, key and format are shared");
+    require(correction.endpoint ==
+                    "https://voice.example.test/v1/chat/completions" &&
+                correction.apiKey == "voice-secret",
+            "voice correction should use its own provider");
+    require(effectiveLlmCorrectionProviderId(document) == "voice-provider",
+            "voice correction provider should be resolved from settings");
 
-    // Without a separate correction model, correction follows the chat model.
+    // Without a correction provider or a correction model, voice correction
+    // follows the chat provider and its selected model.
     auto fallbackDocument = document;
-    fallbackDocument["llmPresets"]["custom"].erase("correctionModel");
+    fallbackDocument["settings"].erase("llmCorrectionProviderId");
+    require(effectiveLlmCorrectionProviderId(fallbackDocument) ==
+                "chat-provider",
+            "missing correction provider should fall back to chat provider");
     require(loadCorrectionLlmConfigFromDocument(fallbackDocument).model ==
-                "chat-model",
-            "missing correctionModel should fall back to currentModel");
-    fallbackDocument["llmPresets"]["custom"]["correctionModel"] = "";
-    require(loadCorrectionLlmConfigFromDocument(fallbackDocument).model ==
-                "chat-model",
-            "empty correctionModel should fall back to currentModel");
+                "chat-provider-correction-model",
+            "missing correction provider should load the chat provider");
+    fallbackDocument["settings"]["llmCorrectionProviderId"] = "missing";
+    require(effectiveLlmCorrectionProviderId(fallbackDocument) ==
+                "chat-provider",
+            "unknown correction provider should fall back to chat provider");
+
+    auto modelFallbackDocument = document;
+    modelFallbackDocument["llmPresets"]["voice-provider"].erase(
+        "correctionModel");
+    require(loadCorrectionLlmConfigFromDocument(modelFallbackDocument).model ==
+                "voice-default-model",
+            "missing correctionModel should fall back to that provider's "
+            "currentModel");
+    modelFallbackDocument["llmPresets"]["voice-provider"]["correctionModel"] =
+        "";
+    require(loadCorrectionLlmConfigFromDocument(modelFallbackDocument).model ==
+                "voice-default-model",
+            "empty correctionModel should fall back to that provider's "
+            "currentModel");
 
     const auto root =
         std::filesystem::temp_directory_path() /
@@ -71,53 +102,82 @@ int main()
     require(store.load(error), "defaults should load");
 
     // Switching the chat model (as the chat page picker does) must not change
-    // the voice correction model.
+    // the voice correction provider or model.
     auto updated = store.updateLlmProvider(
-        LlmProviderUpdate{"https://example.test/v1/chat/completions",
+        LlmProviderUpdate{"https://chat.example.test/v1/chat/completions",
                           "chat-model-2", std::nullopt});
     require(updated.has_value(), "chat model update should succeed");
     require(loadLlmConfig(store).model == "chat-model-2",
             "chat should follow the newly selected model");
-    require(loadCorrectionLlmConfig(store).model == "correction-model",
-            "chat model update must leave correction model untouched");
+    require(loadCorrectionLlmConfig(store).model == "voice-correction-model" &&
+                effectiveLlmCorrectionProviderId(store.document()) ==
+                    "voice-provider",
+            "chat model update must leave correction provider and model "
+            "untouched");
 
-    // Saving settings updates both models independently.
-    LlmProviderUpdate settingsUpdate;
-    settingsUpdate.endpoint = "https://example.test/v1/chat/completions";
-    settingsUpdate.model = "chat-model-2";
-    settingsUpdate.correctionModel = "correction-model-2";
-    require(store.updateLlmProvider(settingsUpdate).has_value(),
-            "correction model update should succeed");
-    require(loadLlmConfig(store).model == "chat-model-2" &&
-                loadCorrectionLlmConfig(store).model == "correction-model-2",
-            "chat and correction models should be stored separately");
+    // Saving the voice correction settings can point at another provider.
+    require(
+        store.updateLlmCorrectionConfig("chat-provider", "chat-correction-2")
+            .has_value(),
+        "correction config update should succeed");
+    auto correction2 = loadCorrectionLlmConfig(store);
+    require(correction2.model == "chat-correction-2" &&
+                correction2.endpoint ==
+                    "https://chat.example.test/v1/chat/completions" &&
+                correction2.apiKey == "chat-secret",
+            "correction config should switch provider and model");
+    require(loadLlmConfig(store).model == "chat-model-2",
+            "chat config must stay unchanged");
+
+    require(
+        store.updateLlmCorrectionConfig("voice-provider", "voice-correction-2")
+            .has_value(),
+        "second correction config update should succeed");
+    require(loadCorrectionLlmConfig(store).model == "voice-correction-2" &&
+                loadCorrectionLlmConfig(store).endpoint ==
+                    "https://voice.example.test/v1/chat/completions",
+            "correction config should switch back to the voice provider");
 
     // The separation survives a reload from disk.
     ConfigStore reloaded(document, userPath);
     require(reloaded.load(error), "saved config should reload");
-    require(loadLlmConfig(reloaded).model == "chat-model-2",
-            "reloaded chat model should persist");
-    require(loadCorrectionLlmConfig(reloaded).model == "correction-model-2",
-            "reloaded correction model should persist");
+    require(loadLlmConfig(reloaded).model == "chat-model-2" &&
+                loadLlmConfig(reloaded).endpoint ==
+                    "https://chat.example.test/v1/chat/completions",
+            "reloaded chat config should persist");
+    require(loadCorrectionLlmConfig(reloaded).model == "voice-correction-2" &&
+                effectiveLlmCorrectionProviderId(reloaded.document()) ==
+                    "voice-provider",
+            "reloaded correction config should persist");
 
-    // Overlong correction models are rejected without touching the store.
-    LlmProviderUpdate invalid = settingsUpdate;
-    invalid.correctionModel = std::string(257, 'x');
-    require(!store.updateLlmProvider(invalid).has_value(),
-            "overlong correction model should be rejected");
-    require(loadCorrectionLlmConfig(store).model == "correction-model-2",
-            "rejected update should not change the stored model");
+    // Invalid correction updates are rejected without touching the store.
+    require(
+        !store
+             .updateLlmCorrectionConfig("voice-provider", std::string(257, 'x'))
+             .has_value(),
+        "overlong correction model should be rejected");
+    require(!store.updateLlmCorrectionConfig("unknown-provider", "model")
+                 .has_value(),
+            "unknown correction provider should be rejected");
+    require(loadCorrectionLlmConfig(store).model == "voice-correction-2",
+            "rejected updates should not change the stored config");
 
     // A legacy provider with only currentModel keeps that model for voice
     // correction when the chat model is switched.
     auto legacyDocument = document;
-    legacyDocument["llmPresets"]["custom"].erase("correctionModel");
+    legacyDocument["settings"].erase("llmCorrectionProviderId");
+    legacyDocument["llmPresets"] = {
+        {"chat-provider",
+         {{"endpoint", "https://chat.example.test/v1/chat/completions"},
+          {"apiKey", "chat-secret"},
+          {"apiFormat", "openai"},
+          {"currentModel", "chat-model"}}}};
     ConfigStore legacyStore(legacyDocument, root / "legacy.json");
     require(legacyStore.load(error), "legacy config should load");
     require(legacyStore
-                .updateLlmProvider(
-                    LlmProviderUpdate{"https://example.test/v1/chat/completions",
-                                       "chat-model-2", std::nullopt})
+                .updateLlmProvider(LlmProviderUpdate{
+                    "https://chat.example.test/v1/chat/completions",
+                    "chat-model-2", std::nullopt})
                 .has_value(),
             "legacy chat model update should succeed");
     require(loadLlmConfig(legacyStore).model == "chat-model-2",

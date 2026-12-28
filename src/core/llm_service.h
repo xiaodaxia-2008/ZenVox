@@ -174,8 +174,13 @@ LlmConfig loadLlmConfigFromDocument(const nlohmann::json &document);
 // chat model when no separate correction model is configured.
 std::string effectiveLlmCorrectionModel(const nlohmann::json &provider);
 
+// Returns the provider id configured for voice correction
+// (`settings.llmCorrectionProviderId`), falling back to the chat provider
+// (`settings.llmProviderId`) when unset or unknown.
+std::string effectiveLlmCorrectionProviderId(const nlohmann::json &document);
+
 // Reads the LLM configuration used for voice input and text correction: the
-// active provider with its `correctionModel` instead of `currentModel`.
+// configured correction provider and its `correctionModel`.
 LlmConfig loadCorrectionLlmConfig(const ConfigStore &store);
 LlmConfig loadCorrectionLlmConfigFromDocument(const nlohmann::json &document);
 

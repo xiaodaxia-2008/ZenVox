@@ -228,6 +228,34 @@ bool looksLikeSpeechModel(std::string_view id, std::string_view displayName,
                         });
 }
 
+void populateProviderModelCombo(Rid combo, const nlohmann::json &provider,
+                                const std::string &selected)
+{
+    if (combo == R_INVALID_ID) {
+        return;
+    }
+    std::vector<std::string> modelIds;
+    if (provider.is_object() && provider.contains("models") &&
+        provider.at("models").is_object())
+    {
+        for (const auto &[modelKey, modelVal] : provider.at("models").items()) {
+            (void)modelVal;
+            modelIds.push_back(modelKey);
+        }
+    }
+    if (!selected.empty() &&
+        std::find(modelIds.begin(), modelIds.end(), selected) == modelIds.end())
+    {
+        modelIds.push_back(selected);
+    }
+    std::sort(modelIds.begin(), modelIds.end());
+    Rcombo_box_clear_items(combo);
+    for (const auto &modelId : modelIds) {
+        Rcombo_box_add_item(combo, modelId.c_str());
+    }
+    Rcombo_box_set_text(combo, selected.c_str());
+}
+
 } // namespace
 
 SettingsPage::SettingsPage(std::shared_ptr<core::ConfigStore> configStore,
@@ -272,6 +300,7 @@ SettingsPage::~SettingsPage()
     Raction_unbind("settings.speech_tab_asr");
     Raction_unbind("settings.speech_tab_tts");
     Raction_unbind("settings.speech_tab_wake");
+    Raction_unbind("settings.speech_tab_correction");
     Raction_unbind("settings.desktop_tab_hotkeys");
     Raction_unbind("settings.desktop_tab_input");
     Raction_unbind("settings.desktop_tab_post");
@@ -385,10 +414,18 @@ void SettingsPage::buildUi()
     m_apiFormatCombo = Rwidget_find(m_root, "apiFormatCombo");
     populateApiFormatCombo();
     m_modelCombo = Rwidget_find(m_root, "modelCombo");
-    m_correctionModelCombo = Rwidget_find(m_root, "correctionModelCombo");
     m_fetchModelsBtn = Rwidget_find(m_root, "fetchModelsBtn");
     m_endpointInput = Rwidget_find(m_root, "endpointInput");
     m_apiKeyInput = Rwidget_find(m_root, "apiKeyInput");
+    m_correctionProviderCombo = Rwidget_find(m_root, "correctionProviderCombo");
+    Rcombo_box_set_changed_callback(
+        m_correctionProviderCombo,
+        [](Rid, int index, void *userData) {
+            static_cast<SettingsPage *>(userData)->onCorrectionProviderSelected(
+                index);
+        },
+        this);
+    m_correctionModelCombo = Rwidget_find(m_root, "correctionModelCombo");
     m_llmSystemPromptEditor = Rwidget_find(m_root, "llmSystemPromptEditor");
     m_llmUserPromptEditor = Rwidget_find(m_root, "llmUserPromptEditor");
     m_promptTabBar = Rwidget_find(m_root, "promptTabBar");
@@ -405,6 +442,7 @@ void SettingsPage::buildUi()
     m_speechTabAsrBtn = Rwidget_find(m_root, "speechTabAsrBtn");
     m_speechTabTtsBtn = Rwidget_find(m_root, "speechTabTtsBtn");
     m_speechTabWakeBtn = Rwidget_find(m_root, "speechTabWakeBtn");
+    m_speechTabCorrectionBtn = Rwidget_find(m_root, "speechTabCorrectionBtn");
     m_speechSwitcher = Rwidget_find(m_root, "speechSwitcher");
     selectSpeechTab(0);
 
@@ -597,6 +635,12 @@ void SettingsPage::buildUi()
         "settings.speech_tab_wake",
         [](Rid, const char *, void *userData) {
             static_cast<SettingsPage *>(userData)->selectSpeechTab(2);
+        },
+        this);
+    Raction_bind(
+        "settings.speech_tab_correction",
+        [](Rid, const char *, void *userData) {
+            static_cast<SettingsPage *>(userData)->selectSpeechTab(3);
         },
         this);
     Raction_bind(
@@ -808,23 +852,34 @@ void SettingsPage::loadFromStore()
     // Populate LLM providers
     m_providerIds.clear();
     Rcombo_box_clear_items(m_providerCombo);
+    Rcombo_box_clear_items(m_correctionProviderCombo);
     const auto presets = doc.value("llmPresets", nlohmann::json::object());
     const auto currentProvider = settings.value("llmProviderId", std::string{});
+    const auto correctionProvider = core::effectiveLlmCorrectionProviderId(doc);
     int selectedProvider = 0;
+    int selectedCorrectionProvider = 0;
     if (presets.is_object()) {
         for (const auto &[id, item] : presets.items()) {
             const std::string display =
                 item.is_object() ? item.value("name", id) : id;
+            const auto index = static_cast<int>(m_providerIds.size());
             if (id == currentProvider) {
-                selectedProvider = static_cast<int>(m_providerIds.size());
+                selectedProvider = index;
+            }
+            if (id == correctionProvider) {
+                selectedCorrectionProvider = index;
             }
             m_providerIds.push_back(id);
             Rcombo_box_add_item(m_providerCombo, display.c_str());
+            Rcombo_box_add_item(m_correctionProviderCombo, display.c_str());
         }
     }
     if (!m_providerIds.empty()) {
         Rcombo_box_set_selected(m_providerCombo, selectedProvider);
         onProviderSelected(selectedProvider);
+        Rcombo_box_set_selected(m_correctionProviderCombo,
+                                selectedCorrectionProvider);
+        onCorrectionProviderSelected(selectedCorrectionProvider);
     }
 
     Rtext_editor_set_text(
@@ -982,27 +1037,7 @@ void SettingsPage::onProviderSelected(int index)
     }
     const auto &provider = presets.at(id);
     const auto currentModel = provider.value("currentModel", std::string{});
-    const auto correctionModel = core::effectiveLlmCorrectionModel(provider);
-    std::vector<std::string> modelIds;
-    if (provider.contains("models") && provider.at("models").is_object()) {
-        for (const auto &[modelKey, modelVal] : provider.at("models").items()) {
-            (void)modelVal;
-            modelIds.push_back(modelKey);
-        }
-    }
-    std::sort(modelIds.begin(), modelIds.end());
-    const auto fillModelCombo = [&](Rid combo, const std::string &selected) {
-        if (combo == R_INVALID_ID) {
-            return;
-        }
-        Rcombo_box_clear_items(combo);
-        for (const auto &modelId : modelIds) {
-            Rcombo_box_add_item(combo, modelId.c_str());
-        }
-        Rcombo_box_set_text(combo, selected.c_str());
-    };
-    fillModelCombo(m_modelCombo, currentModel);
-    fillModelCombo(m_correctionModelCombo, correctionModel);
+    populateProviderModelCombo(m_modelCombo, provider, currentModel);
     const std::string endpoint = provider.value("endpoint", std::string{});
     std::string apiFormat = provider.value("apiFormat", std::string{});
     if (apiFormat.empty()) {
@@ -1022,6 +1057,24 @@ void SettingsPage::onProviderSelected(int index)
                          provider.value("apiKey", std::string{}).c_str());
 }
 
+void SettingsPage::onCorrectionProviderSelected(int index)
+{
+    if (!m_configStore || index < 0 ||
+        index >= static_cast<int>(m_providerIds.size()))
+    {
+        return;
+    }
+    const auto doc = m_configStore->document();
+    const auto presets = doc.value("llmPresets", nlohmann::json::object());
+    const auto &id = m_providerIds[static_cast<size_t>(index)];
+    if (!presets.contains(id) || !presets.at(id).is_object()) {
+        return;
+    }
+    const auto &provider = presets.at(id);
+    populateProviderModelCombo(m_correctionModelCombo, provider,
+                               core::effectiveLlmCorrectionModel(provider));
+}
+
 void SettingsPage::selectPromptTab(int index)
 {
     m_promptTabIndex = std::clamp(index, 0, 3);
@@ -1038,7 +1091,7 @@ void SettingsPage::selectPromptTab(int index)
 
 void SettingsPage::selectSpeechTab(int index)
 {
-    m_speechTabIndex = std::clamp(index, 0, 2);
+    m_speechTabIndex = std::clamp(index, 0, 3);
     if (m_speechSwitcher != R_INVALID_ID) {
         Rswitcher_set_index(m_speechSwitcher, m_speechTabIndex);
     }
@@ -1110,10 +1163,10 @@ void SettingsPage::stylePromptTabs()
 
 void SettingsPage::styleSpeechTabs()
 {
-    styleSegmentedTabBar(
-        m_speechTabBar,
-        {m_speechTabAsrBtn, m_speechTabTtsBtn, m_speechTabWakeBtn},
-        m_speechTabIndex);
+    styleSegmentedTabBar(m_speechTabBar,
+                         {m_speechTabAsrBtn, m_speechTabTtsBtn,
+                          m_speechTabWakeBtn, m_speechTabCorrectionBtn},
+                         m_speechTabIndex);
 }
 
 void SettingsPage::styleDesktopTabs()
@@ -1822,6 +1875,18 @@ void SettingsPage::saveSettings()
         patch["llmProviderId"] =
             m_providerIds[static_cast<size_t>(providerIdx)];
     }
+    const int correctionProviderIdx =
+        m_correctionProviderCombo != R_INVALID_ID
+            ? Rcombo_box_get_selected(m_correctionProviderCombo)
+            : -1;
+    const std::string correctionProviderId =
+        correctionProviderIdx >= 0 &&
+                correctionProviderIdx < static_cast<int>(m_providerIds.size())
+            ? m_providerIds[static_cast<size_t>(correctionProviderIdx)]
+            : std::string{};
+    if (!correctionProviderId.empty()) {
+        patch["llmCorrectionProviderId"] = correctionProviderId;
+    }
 
     nlohmann::json regexRules = nlohmann::json::array();
     const char *rawRegex = m_regexEditor != R_INVALID_ID
@@ -1889,11 +1954,6 @@ void SettingsPage::saveSettings()
     const std::string model = Rcombo_box_get_text(m_modelCombo)
                                   ? Rcombo_box_get_text(m_modelCombo)
                                   : "";
-    const std::string correctionModel =
-        m_correctionModelCombo != R_INVALID_ID &&
-                Rcombo_box_get_text(m_correctionModelCombo)
-            ? Rcombo_box_get_text(m_correctionModelCombo)
-            : "";
     const std::string apiKey = Rtext_input_get_text(m_apiKeyInput)
                                    ? Rtext_input_get_text(m_apiKeyInput)
                                    : "";
@@ -1911,8 +1971,24 @@ void SettingsPage::saveSettings()
         update.model = model;
         update.apiKey = apiKey;
         update.apiFormat = apiFormat;
-        update.correctionModel = correctionModel;
         if (auto res = m_configStore->updateLlmProvider(update); !res) {
+            const char *err = res.error().c_str();
+            Rlabel_set_text(m_statusLabel,
+                            Rtr_format("settings.llm_failed", &err, 1));
+            return;
+        }
+    }
+
+    if (!correctionProviderId.empty()) {
+        const std::string correctionModel =
+            m_correctionModelCombo != R_INVALID_ID &&
+                    Rcombo_box_get_text(m_correctionModelCombo)
+                ? Rcombo_box_get_text(m_correctionModelCombo)
+                : "";
+        if (auto res = m_configStore->updateLlmCorrectionConfig(
+                correctionProviderId, correctionModel);
+            !res)
+        {
             const char *err = res.error().c_str();
             Rlabel_set_text(m_statusLabel,
                             Rtr_format("settings.llm_failed", &err, 1));
@@ -2835,7 +2911,6 @@ void SettingsPage::pollFetchModels()
     }
     else {
         applyFetchedModels(m_modelCombo);
-        applyFetchedModels(m_correctionModelCombo);
     }
 
     if (!res->models.empty() && !m_fetchProviderId.empty() && m_configStore) {
@@ -2866,8 +2941,37 @@ void SettingsPage::pollFetchModels()
                              "'{}': {}",
                              m_fetchProviderId, saveError);
             }
-            else if (!asr && m_onSaved) {
-                m_onSaved();
+            else {
+                if (!asr && m_onSaved) {
+                    m_onSaved();
+                }
+                if (!asr && m_correctionProviderCombo != R_INVALID_ID &&
+                    m_correctionModelCombo != R_INVALID_ID)
+                {
+                    const int correctionIdx =
+                        Rcombo_box_get_selected(m_correctionProviderCombo);
+                    if (correctionIdx >= 0 &&
+                        correctionIdx <
+                            static_cast<int>(m_providerIds.size()) &&
+                        m_providerIds[static_cast<size_t>(correctionIdx)] ==
+                            m_fetchProviderId)
+                    {
+                        const std::string current =
+                            Rcombo_box_get_text(m_correctionModelCombo)
+                                ? Rcombo_box_get_text(m_correctionModelCombo)
+                                : "";
+                        const auto savedDoc = m_configStore->document();
+                        const auto savedPresets = savedDoc.value(
+                            "llmPresets", nlohmann::json::object());
+                        if (savedPresets.contains(m_fetchProviderId) &&
+                            savedPresets.at(m_fetchProviderId).is_object())
+                        {
+                            populateProviderModelCombo(
+                                m_correctionModelCombo,
+                                savedPresets.at(m_fetchProviderId), current);
+                        }
+                    }
+                }
             }
         }
     }

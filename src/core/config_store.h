@@ -16,8 +16,6 @@ struct LlmProviderUpdate
     std::string model;
     std::optional<std::string> apiKey;
     std::optional<std::string> apiFormat;
-    // Optional voice/correction model; empty follows the chat model.
-    std::optional<std::string> correctionModel;
 };
 
 struct AsrProviderUpdate
@@ -46,6 +44,9 @@ public:
     bool applyPatch(const nlohmann::json &patch, std::string &error);
     std::expected<void, std::string>
     updateLlmProvider(const LlmProviderUpdate &update);
+    std::expected<void, std::string>
+    updateLlmCorrectionConfig(const std::string &providerId,
+                              const std::string &model);
     std::expected<void, std::string>
     updateAsrProvider(const AsrProviderUpdate &update);
     bool reset(std::string &error);

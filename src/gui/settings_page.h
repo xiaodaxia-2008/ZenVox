@@ -59,6 +59,7 @@ private:
     bool isModelInstalled(const std::string &directory,
                           const std::vector<std::string> &requiredFiles) const;
     void onProviderSelected(int index);
+    void onCorrectionProviderSelected(int index);
     void startHotkeyRecord(Rid input, Rid button);
     void stopHotkeyRecord();
     int handleHotkeyEvent(const REvent *event);
@@ -156,6 +157,7 @@ private:
     Rid m_providerCombo = R_INVALID_ID;
     Rid m_apiFormatCombo = R_INVALID_ID;
     Rid m_modelCombo = R_INVALID_ID;
+    Rid m_correctionProviderCombo = R_INVALID_ID;
     Rid m_correctionModelCombo = R_INVALID_ID;
     Rid m_fetchModelsBtn = R_INVALID_ID;
     Rid m_endpointInput = R_INVALID_ID;
@@ -176,6 +178,7 @@ private:
     Rid m_speechTabAsrBtn = R_INVALID_ID;
     Rid m_speechTabTtsBtn = R_INVALID_ID;
     Rid m_speechTabWakeBtn = R_INVALID_ID;
+    Rid m_speechTabCorrectionBtn = R_INVALID_ID;
     Rid m_speechSwitcher = R_INVALID_ID;
     int m_speechTabIndex = 0;
 

@@ -24,6 +24,13 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
     {
         return std::unexpected("unknown LLM provider");
     }
+    if (patch.contains("llmCorrectionProviderId") &&
+        !patch.at("llmCorrectionProviderId").get<std::string>().empty() &&
+        !config.llmPresets.contains(
+            patch.at("llmCorrectionProviderId").get<std::string>()))
+    {
+        return std::unexpected("unknown LLM correction provider");
+    }
     auto settings = config.settings;
     const auto assign = [&]<typename T>(const char *key, T &target) {
         if (const auto it = patch.find(key); it != patch.end()) {
@@ -69,6 +76,7 @@ applyConfigPatch(const AppConfigData &config, const nlohmann::json &patch)
         }
     }
     assign("llmProviderId", settings.llmProviderId);
+    assign("llmCorrectionProviderId", settings.llmCorrectionProviderId);
     assign("llmSystemPrompt", settings.llmSystemPrompt);
     assign("llmUserPrompt", settings.llmUserPrompt);
     assign("llmHistoryRounds", settings.llmHistoryRounds);
@@ -110,6 +118,14 @@ validateConfigPatch(const nlohmann::json &patch)
         else if (key == "asrProviderId" || key == "llmProviderId") {
             if (!value.is_string() || value.get<std::string>().empty()) {
                 return fail(key + " must be a non-empty string");
+            }
+        }
+        else if (key == "llmCorrectionProviderId") {
+            if (!value.is_string() ||
+                value.get_ref<const std::string &>().size() > 256)
+            {
+                return fail("llmCorrectionProviderId must be a string of at "
+                            "most 256 bytes");
             }
         }
         else if (key == "llmSystemPrompt" || key == "llmUserPrompt") {

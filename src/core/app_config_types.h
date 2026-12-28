@@ -95,6 +95,7 @@ struct AppSettings
     std::string asrProviderId;
     std::string ocrProviderId;
     std::string llmProviderId;
+    std::string llmCorrectionProviderId;
     std::string llmSystemPrompt;
     std::string llmUserPrompt;
     int llmHistoryRounds = 20;
