@@ -1032,17 +1032,13 @@ int zenny::core::runService(const ServiceOptions &options,
                         onStage("Polishing recognition result...");
                     }
                     try {
-                        const auto &provider =
-                            document.at("llmPresets")
-                                .at(settings.at("llmProviderId")
-                                        .get<std::string>());
-                        zenny::core::LlmConfig config{
-                            provider.value("endpoint", std::string{}),
-                            provider.value("currentModel", std::string{}),
-                            provider.value("apiKey", std::string{}),
-                            settings.value("llmSystemPrompt", std::string{}),
-                            settings.value("llmUserPrompt", std::string{}),
-                            provider.value("managedLocalService", false)};
+                        auto config =
+                            zenny::core::loadCorrectionLlmConfigFromDocument(
+                                document);
+                        config.systemPrompt =
+                            settings.value("llmSystemPrompt", std::string{});
+                        config.userPrompt =
+                            settings.value("llmUserPrompt", std::string{});
                         std::string hotwords;
                         for (const auto &word : settings.value(
                                  "hotwords", nlohmann::json::array()))
@@ -1474,19 +1470,15 @@ int zenny::core::runService(const ServiceOptions &options,
             try {
                 const auto document = store.document();
                 const auto &settings = document.at("settings");
-                const auto &provider =
-                    document.at("llmPresets")
-                        .at(settings.at("llmProviderId").get<std::string>());
-                if (provider.value("endpoint", std::string{}).empty()) {
+                auto config =
+                    zenny::core::loadCorrectionLlmConfigFromDocument(document);
+                if (config.endpoint.empty()) {
                     return std::unexpected("no LLM provider is configured");
                 }
-                const zenny::core::LlmConfig config{
-                    provider.value("endpoint", std::string{}),
-                    provider.value("currentModel", std::string{}),
-                    provider.value("apiKey", std::string{}),
-                    settings.value("llmSystemPrompt", std::string{}),
-                    settings.value("llmUserPrompt", std::string{}),
-                    provider.value("managedLocalService", false)};
+                config.systemPrompt =
+                    settings.value("llmSystemPrompt", std::string{});
+                config.userPrompt =
+                    settings.value("llmUserPrompt", std::string{});
                 std::string hotwords;
                 for (const auto &word :
                      settings.value("hotwords", nlohmann::json::array()))
@@ -2566,6 +2558,9 @@ int zenny::core::runService(const ServiceOptions &options,
                                                       std::string{})},
                                       {"model", provider.value("currentModel",
                                                                std::string{})},
+                                      {"correctionModel",
+                                       zenny::core::effectiveLlmCorrectionModel(
+                                           provider)},
                                       {"apiKeyConfigured",
                                        !provider.value("apiKey", std::string{})
                                             .empty()}}}};
@@ -2592,6 +2587,11 @@ int zenny::core::runService(const ServiceOptions &options,
                                     if (input.contains("apiKey")) {
                                         update.apiKey = input.at("apiKey")
                                                             .get<std::string>();
+                                    }
+                                    if (input.contains("correctionModel")) {
+                                        update.correctionModel =
+                                            input.at("correctionModel")
+                                                .get<std::string>();
                                     }
                                     auto saved =
                                         store.updateLlmProvider(update);
@@ -2636,20 +2636,9 @@ int zenny::core::runService(const ServiceOptions &options,
                                     const auto document = store.document();
                                     const auto &settings =
                                         document.at("settings");
-                                    const auto &provider =
-                                        document.at("llmPresets")
-                                            .at(settings.at("llmProviderId")
-                                                    .get<std::string>());
-                                    zenny::core::LlmConfig llm{
-                                        provider.value("endpoint",
-                                                       std::string{}),
-                                        provider.value("currentModel",
-                                                       std::string{}),
-                                        provider.value("apiKey", std::string{}),
-                                        {},
-                                        {},
-                                        provider.value("managedLocalService",
-                                                       false)};
+                                    const auto llm =
+                                        zenny::core::loadLlmConfigFromDocument(
+                                            document);
                                     const auto chatOptions =
                                         zenny::core::chatOptionsFromSettings(
                                             settings);
@@ -2724,22 +2713,13 @@ int zenny::core::runService(const ServiceOptions &options,
                                     context = std::move(*filtered);
                                     context = zenny::core::excludeContextTerms(
                                         context, text);
-                                    const auto &provider =
-                                        document.at("llmPresets")
-                                            .at(settings.at("llmProviderId")
-                                                    .get<std::string>());
-                                    zenny::core::LlmConfig llm{
-                                        provider.value("endpoint",
-                                                       std::string{}),
-                                        provider.value("currentModel",
-                                                       std::string{}),
-                                        provider.value("apiKey", std::string{}),
-                                        settings.value("llmSystemPrompt",
-                                                       std::string{}),
-                                        settings.value("llmUserPrompt",
-                                                       std::string{}),
-                                        provider.value("managedLocalService",
-                                                       false)};
+                                    auto llm = zenny::core::
+                                        loadCorrectionLlmConfigFromDocument(
+                                            document);
+                                    llm.systemPrompt = settings.value(
+                                        "llmSystemPrompt", std::string{});
+                                    llm.userPrompt = settings.value(
+                                        "llmUserPrompt", std::string{});
                                     std::string hotwords;
                                     for (const auto &word : settings.value(
                                              "hotwords",

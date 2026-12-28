@@ -385,6 +385,7 @@ void SettingsPage::buildUi()
     m_apiFormatCombo = Rwidget_find(m_root, "apiFormatCombo");
     populateApiFormatCombo();
     m_modelCombo = Rwidget_find(m_root, "modelCombo");
+    m_correctionModelCombo = Rwidget_find(m_root, "correctionModelCombo");
     m_fetchModelsBtn = Rwidget_find(m_root, "fetchModelsBtn");
     m_endpointInput = Rwidget_find(m_root, "endpointInput");
     m_apiKeyInput = Rwidget_find(m_root, "apiKeyInput");
@@ -980,17 +981,28 @@ void SettingsPage::onProviderSelected(int index)
         return;
     }
     const auto &provider = presets.at(id);
-    Rcombo_box_clear_items(m_modelCombo);
     const auto currentModel = provider.value("currentModel", std::string{});
+    const auto correctionModel = core::effectiveLlmCorrectionModel(provider);
+    std::vector<std::string> modelIds;
     if (provider.contains("models") && provider.at("models").is_object()) {
         for (const auto &[modelKey, modelVal] : provider.at("models").items()) {
-            const std::string name = modelVal.is_object()
-                                         ? modelVal.value("name", modelKey)
-                                         : modelKey;
-            Rcombo_box_add_item(m_modelCombo, name.c_str());
+            (void)modelVal;
+            modelIds.push_back(modelKey);
         }
     }
-    Rcombo_box_set_text(m_modelCombo, currentModel.c_str());
+    std::sort(modelIds.begin(), modelIds.end());
+    const auto fillModelCombo = [&](Rid combo, const std::string &selected) {
+        if (combo == R_INVALID_ID) {
+            return;
+        }
+        Rcombo_box_clear_items(combo);
+        for (const auto &modelId : modelIds) {
+            Rcombo_box_add_item(combo, modelId.c_str());
+        }
+        Rcombo_box_set_text(combo, selected.c_str());
+    };
+    fillModelCombo(m_modelCombo, currentModel);
+    fillModelCombo(m_correctionModelCombo, correctionModel);
     const std::string endpoint = provider.value("endpoint", std::string{});
     std::string apiFormat = provider.value("apiFormat", std::string{});
     if (apiFormat.empty()) {
@@ -1877,6 +1889,11 @@ void SettingsPage::saveSettings()
     const std::string model = Rcombo_box_get_text(m_modelCombo)
                                   ? Rcombo_box_get_text(m_modelCombo)
                                   : "";
+    const std::string correctionModel =
+        m_correctionModelCombo != R_INVALID_ID &&
+                Rcombo_box_get_text(m_correctionModelCombo)
+            ? Rcombo_box_get_text(m_correctionModelCombo)
+            : "";
     const std::string apiKey = Rtext_input_get_text(m_apiKeyInput)
                                    ? Rtext_input_get_text(m_apiKeyInput)
                                    : "";
@@ -1889,10 +1906,13 @@ void SettingsPage::saveSettings()
                                                                    : "openai";
     }
     if (!endpoint.empty() && !model.empty()) {
-        if (auto res = m_configStore->updateLlmProvider(
-                core::LlmProviderUpdate{endpoint, model, apiKey, apiFormat});
-            !res)
-        {
+        core::LlmProviderUpdate update;
+        update.endpoint = endpoint;
+        update.model = model;
+        update.apiKey = apiKey;
+        update.apiFormat = apiFormat;
+        update.correctionModel = correctionModel;
+        if (auto res = m_configStore->updateLlmProvider(update); !res) {
             const char *err = res.error().c_str();
             Rlabel_set_text(m_statusLabel,
                             Rtr_format("settings.llm_failed", &err, 1));
@@ -2793,18 +2813,29 @@ void SettingsPage::pollFetchModels()
         return;
     }
 
-    const Rid combo = asr ? m_asrModelCombo : m_modelCombo;
-    const std::string current =
-        Rcombo_box_get_text(combo) ? Rcombo_box_get_text(combo) : "";
-    Rcombo_box_clear_items(combo);
-    for (const auto &id : res->models) {
-        Rcombo_box_add_item(combo, id.c_str());
+    const auto applyFetchedModels = [&](Rid combo) {
+        if (combo == R_INVALID_ID) {
+            return;
+        }
+        const std::string current =
+            Rcombo_box_get_text(combo) ? Rcombo_box_get_text(combo) : "";
+        Rcombo_box_clear_items(combo);
+        for (const auto &id : res->models) {
+            Rcombo_box_add_item(combo, id.c_str());
+        }
+        if (!current.empty()) {
+            Rcombo_box_set_text(combo, current.c_str());
+        }
+        else if (!res->models.empty()) {
+            Rcombo_box_set_selected(combo, 0);
+        }
+    };
+    if (asr) {
+        applyFetchedModels(m_asrModelCombo);
     }
-    if (!current.empty()) {
-        Rcombo_box_set_text(combo, current.c_str());
-    }
-    else if (!res->models.empty()) {
-        Rcombo_box_set_selected(combo, 0);
+    else {
+        applyFetchedModels(m_modelCombo);
+        applyFetchedModels(m_correctionModelCombo);
     }
 
     if (!res->models.empty() && !m_fetchProviderId.empty() && m_configStore) {

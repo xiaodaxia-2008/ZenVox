@@ -16,6 +16,8 @@ struct LlmProviderUpdate
     std::string model;
     std::optional<std::string> apiKey;
     std::optional<std::string> apiFormat;
+    // Optional voice/correction model; empty follows the chat model.
+    std::optional<std::string> correctionModel;
 };
 
 struct AsrProviderUpdate

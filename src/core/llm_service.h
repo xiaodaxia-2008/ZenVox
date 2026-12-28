@@ -165,9 +165,19 @@ polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
            const std::string &context, const std::string &hotwords,
            const std::vector<PolishTurn> &history = {});
 
-// Reads the active LLM provider from the application configuration.
+// Reads the active LLM provider from the application configuration, using the
+// provider's selected chat model (`currentModel`).
 LlmConfig loadLlmConfig(const ConfigStore &store);
 LlmConfig loadLlmConfigFromDocument(const nlohmann::json &document);
+
+// Returns the provider's correction model (`correctionModel`), or its selected
+// chat model when no separate correction model is configured.
+std::string effectiveLlmCorrectionModel(const nlohmann::json &provider);
+
+// Reads the LLM configuration used for voice input and text correction: the
+// active provider with its `correctionModel` instead of `currentModel`.
+LlmConfig loadCorrectionLlmConfig(const ConfigStore &store);
+LlmConfig loadCorrectionLlmConfigFromDocument(const nlohmann::json &document);
 
 // Batch-corrects subtitle cue texts while preserving entry count and order.
 // Each returned element corresponds to the same index of `texts`.

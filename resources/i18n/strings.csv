@@ -212,7 +212,9 @@ settings.llm.provider,服务商,Provider
 settings.llm.api_format,API 格式,API Format
 settings.llm.api_format.openai,OpenAI 兼容 (Chat Completions),OpenAI-Compatible (Chat Completions)
 settings.llm.api_format.gemini,Google Gemini 原生 (generateContent),Google Gemini Native (generateContent)
-settings.llm.model,模型名称,Model Name
+settings.llm.model,对话模型,Chat Model
+settings.llm.correction_model,语音修正模型,Voice Correction Model
+settings.llm.correction_model_tip,用于语音输入和选中文本的修正；留空时沿用对话模型,Used for voice input and selection correction; falls back to the chat model when empty
 settings.llm.model_ph,例如: deepseek-chat,e.g. deepseek-chat
 settings.llm.fetch_models,获取模型,Fetch Models
 settings.llm.fetching,获取中...,Fetching...

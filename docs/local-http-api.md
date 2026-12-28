@@ -77,7 +77,7 @@ All responses are JSON and use `Cache-Control: no-store`.
 | `POST`, `GET` | `/api/models/install` | Start installation with `{"id":"..."}` and read its progress. |
 | `POST` | `/api/models/install/cancel` | Cancel an active model installation. |
 | `POST` | `/api/chat` | Chat with the configured LLM using a `messages` array of user and assistant messages. |
-| `GET`, `POST` | `/api/config/llm` | Read or update the selected LLM endpoint and model; an omitted API key keeps the existing key. |
+| `GET`, `POST` | `/api/config/llm` | Read or update the selected LLM endpoint and chat model (and optional `correctionModel`); an omitted API key keeps the existing key. |
 | `GET` | `/api/state` | Read exposed application settings. |
 | `GET` | `/api/config` | Alias for `/api/state`. |
 | `GET` | `/api/tools` | List the supported operations. |
@@ -98,7 +98,7 @@ All responses are JSON and use `Cache-Control: no-store`.
 | `POST` | `/api/recording/stop` | Stop capture and return the transcription. |
 | `POST` | `/api/speech` | Synthesize `{"text":"...","speed":1.0}` using the configured speech provider. |
 | `POST` | `/api/ocr/context` | Capture the window under the cursor and run OCR (Windows and Linux X11/Xwayland). |
-| `POST` | `/api/polish` | Polish JSON `{"text":"...","context":"..."}` using the configured LLM. Set `capture_context` to true to obtain OCR context from the window under the cursor. |
+| `POST` | `/api/polish` | Polish JSON `{"text":"...","context":"..."}` using the configured voice correction model. Set `capture_context` to true to obtain OCR context from the window under the cursor. |
 | `POST` | `/api/config` | Apply a non-empty JSON object of settings. |
 | `POST` | `/api/config/reset` | Reset settings when body is `{"confirmed":true}`. |
 

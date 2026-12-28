@@ -150,7 +150,10 @@ ConfigStore::updateLlmProvider(const LlmProviderUpdate &update)
         update.model.empty() || update.model.size() > 256 ||
         (update.apiKey &&
          (update.apiKey->size() > 4096 ||
-          update.apiKey->find_first_of("\r\n") != std::string::npos)))
+          update.apiKey->find_first_of("\r\n") != std::string::npos)) ||
+        (update.correctionModel &&
+         (update.correctionModel->size() > 256 ||
+          update.correctionModel->find_first_of("\r\n") != std::string::npos)))
     {
         return std::unexpected("invalid LLM provider settings");
     }
@@ -161,7 +164,22 @@ ConfigStore::updateLlmProvider(const LlmProviderUpdate &update)
             document.at("settings").at("llmProviderId").get<std::string>();
         auto &provider = document.at("llmPresets").at(id);
         provider["endpoint"] = update.endpoint;
+        // Older configs have only one model. Before switching the chat model,
+        // keep the previously selected model for voice correction so the two
+        // selections become independent instead of the correction model
+        // silently following the chat model.
+        if (!update.correctionModel && !provider.contains("correctionModel"))
+        {
+            const auto previousModel =
+                provider.value("currentModel", std::string{});
+            if (!previousModel.empty()) {
+                provider["correctionModel"] = previousModel;
+            }
+        }
         provider["currentModel"] = update.model;
+        if (update.correctionModel) {
+            provider["correctionModel"] = *update.correctionModel;
+        }
         if (update.apiKey) {
             provider["apiKey"] = *update.apiKey;
         }

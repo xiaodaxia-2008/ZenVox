@@ -28,6 +28,9 @@
           <Button Name="fetchModelsBtn" Text="@settings.llm.fetch_models" Style="Flat" OnClicked="settings.fetch_models"/>
         </HBox>
       </SettingRow>
+      <SettingRow Label="@settings.llm.correction_model">
+        <ComboBox Name="correctionModelCombo" Editable="true" Tooltip="@settings.llm.correction_model_tip" Slot.Fill="1"/>
+      </SettingRow>
       <Separator/>
       <SettingRow Label="@settings.llm.max_iterations">
         <TextInput Name="assistantMaxIterationsInput" Placeholder="50 (1-200)" Slot.Fill="1"/>

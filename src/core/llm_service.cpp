@@ -1335,7 +1335,23 @@ polishText(HttpClient &http, const LlmConfig &config, const std::string &text,
     }
 }
 
-LlmConfig loadLlmConfigFromDocument(const nlohmann::json &document)
+std::string effectiveLlmCorrectionModel(const nlohmann::json &provider)
+{
+    if (!provider.is_object()) {
+        return {};
+    }
+    const auto correctionModel =
+        provider.value("correctionModel", std::string{});
+    if (!correctionModel.empty()) {
+        return correctionModel;
+    }
+    return provider.value("currentModel", std::string{});
+}
+
+namespace
+{
+LlmConfig loadLlmConfigFromDocumentImpl(const nlohmann::json &document,
+                                        bool correction)
 {
     LlmConfig config;
     if (!document.is_object()) {
@@ -1349,7 +1365,9 @@ LlmConfig loadLlmConfigFromDocument(const nlohmann::json &document)
     {
         const auto &provider = presets.at(providerId);
         config.endpoint = provider.value("endpoint", std::string{});
-        config.model = provider.value("currentModel", std::string{});
+        config.model = correction
+                           ? effectiveLlmCorrectionModel(provider)
+                           : provider.value("currentModel", std::string{});
         config.apiKey = provider.value("apiKey", std::string{});
         config.apiFormat = provider.value("apiFormat", std::string{});
         if (config.apiFormat.empty()) {
@@ -1364,10 +1382,26 @@ LlmConfig loadLlmConfigFromDocument(const nlohmann::json &document)
     }
     return config;
 }
+} // namespace
+
+LlmConfig loadLlmConfigFromDocument(const nlohmann::json &document)
+{
+    return loadLlmConfigFromDocumentImpl(document, false);
+}
 
 LlmConfig loadLlmConfig(const ConfigStore &store)
 {
     return loadLlmConfigFromDocument(store.document());
+}
+
+LlmConfig loadCorrectionLlmConfigFromDocument(const nlohmann::json &document)
+{
+    return loadLlmConfigFromDocumentImpl(document, true);
+}
+
+LlmConfig loadCorrectionLlmConfig(const ConfigStore &store)
+{
+    return loadCorrectionLlmConfigFromDocument(store.document());
 }
 
 std::expected<std::vector<std::string>, std::string>

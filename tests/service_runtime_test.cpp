@@ -361,6 +361,7 @@ int main(int argc, char **argv)
             io, {boost::asio::ip::address_v4::loopback(), 0});
         mock.non_blocking(true);
         const auto mockPort = mock.local_endpoint().port();
+        std::string polishedRequestModel;
         std::thread llm([&] {
             boost::asio::ip::tcp::socket peer(io);
             boost::system::error_code error;
@@ -381,6 +382,12 @@ int main(int argc, char **argv)
             if (error) {
                 return;
             }
+            try {
+                polishedRequestModel = nlohmann::json::parse(request.body())
+                                           .value("model", std::string{});
+            }
+            catch (...) {
+            }
             boost::beast::http::response<boost::beast::http::string_body>
                 response{boost::beast::http::status::ok, 11};
             response.body() =
@@ -388,14 +395,17 @@ int main(int argc, char **argv)
             response.prepare_payload();
             boost::beast::http::write(peer, response, error);
         });
-        const auto mockUpdate = sharedStore->updateLlmProvider(
-            {"http://127.0.0.1:" + std::to_string(mockPort) + "/chat", "test",
-             std::nullopt});
+        zenny::core::LlmProviderUpdate mockLlmUpdate{
+            "http://127.0.0.1:" + std::to_string(mockPort) + "/chat", "test",
+            std::nullopt};
+        mockLlmUpdate.correctionModel = "voice-correction-model";
+        const auto mockUpdate = sharedStore->updateLlmProvider(mockLlmUpdate);
         const auto started = streamRequest("/api/recording/start", "");
         const auto polished = streamRequest("/api/recording/stop", "");
         llm.join();
         ok = ok && mockUpdate.has_value() && started.at("success") == true &&
-             polished.at("text") == "polished recording";
+             polished.at("text") == "polished recording" &&
+             polishedRequestModel == "voice-correction-model";
         ok = ok &&
              sharedStore->applyPatch({{"activeMode", "asr_only"}}, modeError);
         ok = ok &&

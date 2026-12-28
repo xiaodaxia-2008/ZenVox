@@ -1336,7 +1336,7 @@ void RecordingEditor::startSubtitleAiFix()
         refreshControls();
         return;
     }
-    const auto config = core::loadLlmConfig(*m_configStore);
+    const auto config = core::loadCorrectionLlmConfig(*m_configStore);
     if (config.endpoint.empty() || config.model.empty()) {
         setStatus(tr("请先在设置中配置 LLM 模型和接口",
                      "Please configure the LLM endpoint and model in Settings"),
